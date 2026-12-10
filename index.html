@@ -289,8 +289,10 @@ const WEBAPI = (() => {
 
       // backup of the file exactly as it is on disk now
       let backup;
-      const bname = `settings_${stamp()}.db`;
-      if (src.kind === "dir") {
+      const st = stamp(), bname = `settings_${st}.db`;
+      if (src.kind === "copy") {
+        backup = `LGHUB\\gh_macro_backups\\${bname} (made by the copy command)`;
+      } else if (src.kind === "dir") {
         const bdir = await src.dir.getDirectoryHandle("gh_macro_backups", { create: true });
         await writeFile(await bdir.getFileHandle(bname, { create: true }), before);
         backup = `${src.dir.name}\\gh_macro_backups\\${bname}`;
@@ -323,12 +325,12 @@ const WEBAPI = (() => {
         catch (e) { return err(500, { message: "Couldn't write settings.db (" + e.message + "). Make sure G HUB is fully closed. Backup: " + backup }); }
         where = "settings.db";
       } else {
-        download("settings.db", out);
+        where = `settings.new_${st}.db`;
+        download(where, out);
         src.bytes = out;
-        where = "download";
       }
       const s = buildState(v.d); s.walBytes = await walSize();
-      return { ok: true, status: 200, data: { ok: true, backup, where, state: s } };
+      return { ok: true, status: 200, data: { ok: true, backup, where, stamp: st, download: src.kind === "copy", state: s } };
     } finally { p.db.close(); }
   }
 
@@ -1303,9 +1305,8 @@ async function save(force=false){
     if(r.ok){
       applyState(r.data.state, true);
       if(WEB){
-        const dl = r.data.where==="download";
-        modal(`<h2>${dl?"Downloaded ✓":"Saved ✓"}</h2>
-          <div>${dl ? `Your browser downloaded the updated <b>settings.db</b>. With G HUB fully closed, copy it over <code>%LOCALAPPDATA%\\LGHUB\\settings.db</code>.` : "Your changes are in settings.db."}</div>
+        if(r.data.download){ copyBackModal(r.data.where, r.data.stamp); return; }
+        modal(`<h2>Saved ✓</h2><div>Your changes are in settings.db.</div>
           <div class="row muted small">Backup of the previous file: ${esc(r.data.backup)}</div>
           <div class="muted small">Start G HUB to use the macros. New macros still need to be assigned to a key in G HUB.</div>
           <div class="btns"><button class="primary" data-x>Close</button></div>`);
@@ -1347,7 +1348,7 @@ async function save(force=false){
 async function launch(){ const r=await api("/api/ghub/launch", {}); toast(r.data.ok ? "Starting G HUB…" : (r.data.message||"Couldn't start G HUB."), !r.data.ok); }
 let webFileWarned = false;
 $("#btnSave").onclick = async ()=>{
-  if(WEB && WEBAPI.kind()!=="dir" && !webFileWarned){
+  if(WEB && WEBAPI.kind()==="file" && !webFileWarned){
     const ok = await confirmBox("Is G HUB fully closed?", `Opened as a single file, this page can't check whether G HUB is running. If it is, it will overwrite your changes.<br><br>Quit G HUB from its tray icon first (right-click → Quit).<br><br><span class="muted small">Tip: open the whole LGHUB folder instead and the editor checks this for you.</span>`, "It's closed, save");
     if(!ok) return; webFileWarned = true;
   }
@@ -1387,37 +1388,57 @@ window.addEventListener("keydown", e=>{
 });
 
 // ---------------------------------------------------------------- web: open settings.db
+function copyBackCommand(file, st){
+  return `$n="$env:USERPROFILE\\Downloads\\${file}"; $d="$env:LOCALAPPDATA\\LGHUB"; ` +
+    `if (Get-Process lghub,lghub_agent,lghub_system_tray -EA SilentlyContinue) { Write-Host 'G HUB is still running. Quit it from the tray icon, then run this again.' -F Red } ` +
+    `elseif ((Test-Path "$d\\settings.db-wal") -and (Get-Item "$d\\settings.db-wal").Length -gt 0) { Write-Host 'settings.db-wal still has data. Start G HUB once, quit it from the tray icon, then run this again.' -F Red } ` +
+    `elseif (!(Test-Path $n)) { Write-Host "Can't find $n. If your downloads go elsewhere, change the path at the start of this command." -F Red } ` +
+    `else { New-Item -ItemType Directory -Force "$d\\gh_macro_backups" | Out-Null; Copy-Item "$d\\settings.db" "$d\\gh_macro_backups\\settings_${st}.db"; Copy-Item $n "$d\\settings.db" -Force; Write-Host 'Done. Your macros are in G HUB; start it to use them.' -F Green }`;
+}
+function copyBackModal(file, st){
+  const cmd = copyBackCommand(file, st);
+  const m = modal(`<div class="welcome"><h2>Downloaded ✓ — one more step</h2>
+    <div>Your browser saved the updated file as <b>${esc(file)}</b>. Chrome doesn't let web pages write into AppData, so copy it into G HUB's folder:</div>
+    <ol>
+      <li>Make sure G HUB is fully closed (tray icon → right-click → <b>Quit</b>).</li>
+      <li>Press <b>Win+X</b> and open <b>Terminal</b> (or PowerShell).</li>
+      <li>Paste this command and press Enter: <button id="cpCmd" class="primary" style="padding:3px 10px;font-size:12px">Copy command</button></li>
+    </ol>
+    <textarea id="cmdBox" readonly spellcheck="false" style="width:100%;height:92px;background:#0f0f13;color:var(--text);border:1px solid var(--line);border-radius:6px;font:12px Consolas,monospace;padding:6px">${esc(cmd)}</textarea>
+    <div class="muted small">It checks that G HUB is closed, backs up the current file to <code>LGHUB\\gh_macro_backups\\settings_${esc(st)}.db</code>, then copies the new one in. Then start G HUB. New macros still need to be assigned to a key in G HUB.</div>
+    <div class="btns"><button data-x>Close</button></div></div>`);
+  m.querySelector("#cpCmd").onclick = ()=>{ navigator.clipboard.writeText(cmd).then(()=>toast("Command copied. Paste it into PowerShell."), ()=>{ m.querySelector("#cmdBox").select(); toast("Press Ctrl+C to copy the selected command.", true); }); };
+}
 function openScreen(){
   const fs = WEBAPI.hasFS, fp = WEBAPI.hasFilePicker;
   const m = modal(`<div class="welcome"><h2>Open your G HUB settings</h2>
     <div class="muted small">Everything runs in this browser tab. Your settings file is never uploaded anywhere.</div>
     <ol>
       <li>Fully close G HUB: right-click its icon in the system tray and choose <b>Quit</b>.</li>
-      <li>${fs ? "Click <b>Open LGHUB folder</b>. In the folder dialog, paste" : "Click <b>Open a copy</b>. In the file dialog, paste"}
-        <code id="lgPath">%LOCALAPPDATA%\\LGHUB</code> <button id="cpPath" style="padding:2px 8px;font-size:12px">Copy</button>
-        into the address bar, press Enter, then ${fs ? "click <b>Select Folder</b>" : "pick <b>settings.db</b>"}.</li>
+      <li>Click <b>Open settings.db</b>. In the file dialog, paste
+        <code id="lgPath">%LOCALAPPDATA%\\LGHUB\\settings.db</code> <button id="cpPath" style="padding:2px 8px;font-size:12px">Copy</button>
+        into the <b>File name</b> box and press Enter.</li>
     </ol>
     <div class="bigbtns">
-      ${fs ? '<button class="primary" id="opDir">Open LGHUB folder</button>' : ""}
-      ${fp ? '<button id="opFile">Open settings.db file</button>' : ""}
-      <button id="opCopy" ${fs?"":'class="primary"'}>Open a copy${fs?" (read-only, saving downloads a file)":""}</button>
+      <button class="primary" id="opCopy">Open settings.db</button>
       <input type="file" id="opCopyInput" accept=".db" hidden>
     </div>
-    <div class="muted small">${fs
-      ? "Open LGHUB folder is the safest option: the editor can tell if G HUB is still running and keeps backups in LGHUB\\gh_macro_backups."
-      : "Your browser can't save files in place, so saving downloads a new settings.db to copy over the old one. Chrome or Edge can save directly."}
-      Need recording outside this window or automatic G HUB closing? Use the <a href="https://github.com/Mahkookeh/gh-macro-editor" target="_blank" rel="noopener" style="color:var(--accent)">desktop version</a>.</div>
+    <div class="muted small">When you save, the updated file is downloaded and the editor gives you a one-line command that checks G HUB is closed, makes a backup, and copies it into place. (Chrome blocks web pages from writing to the AppData folder, so the page can't do that step itself.)
+      To save in place with no extra step, use the <a href="https://github.com/Mahkookeh/gh-macro-editor#desktop" target="_blank" rel="noopener" style="color:var(--accent)">desktop version</a>.</div>
+    ${fs ? `<details style="margin-top:12px"><summary class="muted small" style="cursor:pointer">Advanced: edit a settings.db outside AppData in place</summary>
+      <div class="muted small" style="margin:6px 0">For a copy you keep in another folder. Chrome refuses these for the real LGHUB folder.</div>
+      <div class="bigbtns" style="margin-top:6px"><button id="opDir">Open a folder</button>${fp ? '<button id="opFile">Open a .db file</button>' : ""}</div></details>` : ""}
   </div>`);
   const go = async fn=>{
     try { await fn(); } catch(e){ if(e && e.name==="AbortError") return; toast(e.message || String(e), true); return; }
     closeModal(); await loadState(false);
   };
-  m.querySelector("#cpPath").onclick = ()=>{ navigator.clipboard.writeText("%LOCALAPPDATA%\\LGHUB").then(()=>toast("Copied."), ()=>toast("Couldn't copy; select the text instead.", true)); };
+  m.querySelector("#cpPath").onclick = ()=>{ navigator.clipboard.writeText("%LOCALAPPDATA%\\LGHUB\\settings.db").then(()=>toast("Copied."), ()=>toast("Couldn't copy; select the text instead.", true)); };
   if(fs) m.querySelector("#opDir").onclick = ()=>go(WEBAPI.pickDir);
-  if(fp) m.querySelector("#opFile").onclick = ()=>go(WEBAPI.pickFile);
+  if(fs && fp) m.querySelector("#opFile").onclick = ()=>go(WEBAPI.pickFile);
   const inp = m.querySelector("#opCopyInput");
   m.querySelector("#opCopy").onclick = ()=>inp.click();
-  inp.onchange = ()=>{ const f=inp.files[0]; if(f) go(()=>WEBAPI.useCopy(f)); };
+  inp.onchange = ()=>{ const f=inp.files[0]; inp.value=""; if(f) go(()=>WEBAPI.useCopy(f)); };
   WEBAPI.sql().catch(e=>toast("Couldn't load SQLite (sql.js): "+e.message, true));
 }
 if(WEB) $("#btnOpen").onclick = async ()=>{

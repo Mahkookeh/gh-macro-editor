@@ -177,8 +177,10 @@ const WEBAPI = (() => {
 
       // backup of the file exactly as it is on disk now
       let backup;
-      const bname = `settings_${stamp()}.db`;
-      if (src.kind === "dir") {
+      const st = stamp(), bname = `settings_${st}.db`;
+      if (src.kind === "copy") {
+        backup = `LGHUB\\gh_macro_backups\\${bname} (made by the copy command)`;
+      } else if (src.kind === "dir") {
         const bdir = await src.dir.getDirectoryHandle("gh_macro_backups", { create: true });
         await writeFile(await bdir.getFileHandle(bname, { create: true }), before);
         backup = `${src.dir.name}\\gh_macro_backups\\${bname}`;
@@ -211,12 +213,12 @@ const WEBAPI = (() => {
         catch (e) { return err(500, { message: "Couldn't write settings.db (" + e.message + "). Make sure G HUB is fully closed. Backup: " + backup }); }
         where = "settings.db";
       } else {
-        download("settings.db", out);
+        where = `settings.new_${st}.db`;
+        download(where, out);
         src.bytes = out;
-        where = "download";
       }
       const s = buildState(v.d); s.walBytes = await walSize();
-      return { ok: true, status: 200, data: { ok: true, backup, where, state: s } };
+      return { ok: true, status: 200, data: { ok: true, backup, where, stamp: st, download: src.kind === "copy", state: s } };
     } finally { p.db.close(); }
   }
 

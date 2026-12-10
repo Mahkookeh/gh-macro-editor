@@ -23,21 +23,24 @@ toggle and sequence macros with exact millisecond timings, and writes them back 
 | Install | Nothing | Python 3.9+ (standard library only) |
 | Record keys in this window | ✓ | ✓ |
 | Record keys anywhere (e.g. in game) | — | ✓ (Windows) |
-| Detects G HUB running | ✓ when you open the LGHUB folder | ✓ |
+| Detects G HUB running | ✓ in the copy-back command | ✓ |
 | Closes / launches G HUB for you | — | ✓ (Windows) |
-| Saves in place | Chrome / Edge | ✓ |
+| Saves in place | — (download + one-line copy command) | ✓ |
 
 ### Web app
 
 1. Fully close G HUB (tray icon → right-click → **Quit**).
-2. Open the web app and click **Open LGHUB folder**. In the folder dialog, paste
-   `%LOCALAPPDATA%\LGHUB` into the address bar and select that folder.
-3. Edit, then **Save to G Hub**. A backup goes to `LGHUB\gh_macro_backups\` first.
+2. Open the web app and click **Open settings.db**. In the file dialog, paste
+   `%LOCALAPPDATA%\LGHUB\settings.db` into the **File name** box and press Enter.
+3. Edit, then **Save to G Hub**. The updated file is downloaded as `settings.new_<time>.db`.
+4. Copy the one-line PowerShell command the editor shows and run it in Terminal. It checks that
+   G HUB is closed, backs up the current file to `LGHUB\gh_macro_backups\`, and copies the new one in.
+
+Chrome doesn't let web pages write into AppData, so step 4 can't be done by the page itself.
+The desktop version saves in place with no extra step.
 
 Everything runs in your browser (SQLite via [sql.js](https://github.com/sql-js/sql.js), bundled in
-`vendor/`). Your settings file is never uploaded. Browsers without the File System Access API
-(Firefox, Safari) can open a copy; saving then downloads a new `settings.db` to copy back over the
-old one while G HUB is closed.
+`vendor/`). Your settings file is never uploaded.
 
 ### Desktop
 
@@ -66,4 +69,4 @@ This writes `gh_macro_editor.py` and `index.html`. Edit the files in `src/`, not
 ## Status
 
 Tested on a copy of a G HUB 2026.8 `settings.db` with headless Chrome. Not yet tested on Windows:
-recording anywhere, closing/launching G HUB, and the web app's folder picker on the real LGHUB folder.
+recording anywhere, closing/launching G HUB, and the web app's PowerShell copy-back command.
