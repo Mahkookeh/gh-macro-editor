@@ -644,6 +644,7 @@ HTML = r'''<!DOCTYPE html>
 <meta charset="utf-8">
 <title>G Hub Macro Editor</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%236a0018%22/%3E%3Ctext x=%228%22 y=%2212%22 font-size=%2210%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22sans-serif%22%3EM%3C/text%3E%3C/svg%3E">
 <style>
   :root{
     --bg:#0b0b0d; --panel:#141418; --panel2:#1b1b21; --line:#2a2a33; --text:#e9e9ee; --muted:#9a9aa6;
@@ -741,9 +742,15 @@ HTML = r'''<!DOCTYPE html>
   .toast.err{background:#301818;border-color:#6a2a2a}
   .kbd{font-family:Consolas,monospace;font-size:12px;background:#222;border:1px solid #333;border-radius:3px;padding:0 4px}
   .help{color:var(--muted);font-size:12px;padding:0 16px 8px}
+  .welcome ol{padding-left:20px;margin:8px 0} .welcome li{margin:6px 0}
+  .welcome code{background:#0f0f13;border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+  .welcome .bigbtns{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 6px}
+  .welcome .bigbtns button{padding:9px 14px}
+  .webonly{display:none} body.web .webonly{display:revert} body.web .serveronly{display:none}
 </style>
+
 </head>
-<body>
+<body class="server">
 <div class="app">
   <header>
     <h1>G Hub Macro Editor</h1>
@@ -752,7 +759,8 @@ HTML = r'''<!DOCTYPE html>
     <button id="btnUndo" title="Undo (Ctrl+Z)">↶ Undo</button>
     <button id="btnRedo" title="Redo (Ctrl+Y)">↷ Redo</button>
     <button id="btnReload" title="Reload macros from settings.db">Reload</button>
-    <button id="btnLaunch" title="Start G HUB">Launch G Hub</button>
+    <button id="btnOpen" class="webonly" title="Open a different settings.db">Open…</button>
+    <button id="btnLaunch" class="serveronly" title="Start G HUB">Launch G Hub</button>
     <button id="btnSave" class="primary">Save to G Hub</button>
   </header>
 
@@ -834,6 +842,8 @@ HTML = r'''<!DOCTYPE html>
 "use strict";
 const TOKEN = "__TOKEN__";
 const IS_WIN = __IS_WIN__;
+const WEB = "server" === "web";
+const CAN_REC_PC = !WEB && IS_WIN;
 
 // ---------------------------------------------------------------- keys (KeyboardEvent.code -> [HID usage, G Hub display name])
 const CODES = {};
@@ -895,6 +905,7 @@ const uuid = () => (crypto.randomUUID ? crypto.randomUUID() :
   "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==="x"?r:(r&3|8)).toString(16)}));
 
 async function api(path, body){
+  if(WEB) return WEBAPI.call(path, body);
   const opt = {method: body===undefined ? "GET" : "POST", headers:{"X-Token":TOKEN}};
   if(body!==undefined){ opt.headers["Content-Type"]="application/json"; opt.body=JSON.stringify(body); }
   const r = await fetch(path, opt);
@@ -1498,12 +1509,12 @@ function saveRecSettings(o){ try { localStorage.setItem("ghme.rec", JSON.stringi
 $("#btnRecord").onclick = openRecorder;
 function openRecorder(){
   const s = Object.assign({source:"tab", countdown:3000, stopKey:"Pause", snap:true, release:true, target: curCard()?"insert":"new"}, recSettings());
-  if(!IS_WIN && s.source==="pc") s.source="tab";
+  if(!CAN_REC_PC && s.source==="pc") s.source="tab";
   if(!curCard() && s.target!=="new") s.target="new";
   const m = modal(`<h2>Record keystrokes</h2>
     <div class="row"><b>Record from:</b>
       <label><input type="radio" name="rsrc" value="tab" ${s.source==="tab"?"checked":""}> This editor window</label>
-      <label title="${IS_WIN?"":"Only available on Windows"}"><input type="radio" name="rsrc" value="pc" ${s.source==="pc"?"checked":""} ${IS_WIN?"":"disabled"}> Anywhere on my PC (e.g. in game)</label></div>
+      <label title="${CAN_REC_PC?"":(WEB?"Only in the desktop version (gh_macro_editor.py)":"Only available on Windows")}"><input type="radio" name="rsrc" value="pc" ${s.source==="pc"?"checked":""} ${CAN_REC_PC?"":"disabled"}> Anywhere on my PC (e.g. in game)${WEB?' <span class="muted small">(desktop version only)</span>':""}</label></div>
     <div class="row"><label>Countdown <select id="rCount">${[0,3000,5000,10000].map(v=>`<option value="${v}" ${v===s.countdown?"selected":""}>${v/1000} s</option>`).join("")}</select></label>
       <label>Stop key <select id="rStop"><option value="Pause" ${s.stopKey==="Pause"?"selected":""}>Pause/Break</option><option value="ScrollLock" ${s.stopKey==="ScrollLock"?"selected":""}>Scroll Lock</option></select></label></div>
     <div class="row"><label><input type="checkbox" id="rSnap" ${s.snap?"checked":""}> Snap recorded delays to the nearest prime</label>
@@ -1543,7 +1554,7 @@ function setRecUI(){
   m.querySelector("#rStart").disabled = live;
   m.querySelector("#rStopBtn").disabled = !live;
   m.querySelector("#rUse").disabled = live || !REC.events.length;
-  m.querySelectorAll("input,select").forEach(x=>{ if(x.id!=="rSnap" && x.id!=="rRel" && x.name!=="rtgt") x.disabled = live || (x.value==="pc" && !IS_WIN); });
+  m.querySelectorAll("input,select").forEach(x=>{ if(x.id!=="rSnap" && x.id!=="rRel" && x.name!=="rtgt") x.disabled = live || (x.value==="pc" && !CAN_REC_PC); });
   st.className = "recstate" + (REC.state==="recording"?" rec":"");
   if(REC.state==="countdown") st.textContent = `Starting in ${Math.max(0,Math.ceil((REC.countdownEnd-performance.now())/1000))}…`;
   else if(REC.state==="recording") st.textContent = `● Recording… ${REC.events.length} key events`;
@@ -1642,9 +1653,12 @@ function useRecording(m){
 
 // ---------------------------------------------------------------- load / save
 async function loadState(keepSel){
+  if(WEB && !WEBAPI.isOpen()){ openScreen(); return false; }
   const r = await api("/api/state");
   if(!r.ok){ toast("Couldn't read settings.db: "+(r.data.message||r.status), true); return false; }
-  applyState(r.data, keepSel); return true;
+  applyState(r.data, keepSel);
+  if(WEB && r.data.walBytes>0) toast("G HUB looks like it's running (settings.db-wal is in use), so what you see may be out of date. Quit G HUB from its tray icon, then click Reload.", true);
+  return true;
 }
 function applyState(d, keepSel){
   const prevCur=M.cur, prevSeq=M.seqKey;
@@ -1676,11 +1690,29 @@ async function save(force=false){
     const r = await api("/api/save", {macros:changed, deleted:del, baseHashes:M.hashes, force});
     if(r.ok){
       applyState(r.data.state, true);
+      if(WEB){
+        const dl = r.data.where==="download";
+        modal(`<h2>${dl?"Downloaded ✓":"Saved ✓"}</h2>
+          <div>${dl ? `Your browser downloaded the updated <b>settings.db</b>. With G HUB fully closed, copy it over <code>%LOCALAPPDATA%\\LGHUB\\settings.db</code>.` : "Your changes are in settings.db."}</div>
+          <div class="row muted small">Backup of the previous file: ${esc(r.data.backup)}</div>
+          <div class="muted small">Start G HUB to use the macros. New macros still need to be assigned to a key in G HUB.</div>
+          <div class="btns"><button class="primary" data-x>Close</button></div>`);
+        return;
+      }
       const m = modal(`<h2>Saved ✓</h2><div>Your changes are in settings.db.</div>
         <div class="row muted small">Backup of the previous file: ${esc(r.data.backup)}</div>
         <div class="muted small">Start G HUB to use the macros. New macros still need to be assigned to a key in G HUB.</div>
         <div class="btns"><button data-x>Close</button><button class="primary" id="svLaunch">Launch G Hub</button></div>`);
       m.querySelector("#svLaunch").onclick = async ()=>{ closeModal(); await launch(); };
+      return;
+    }
+    if(r.status===409 && r.data.error==="ghub_running" && r.data.web){
+      modal(`<h2>G HUB is still running</h2>
+        <div>settings.db-wal next to settings.db is in use, which means G HUB is open (or didn't shut down cleanly). If you save now, G HUB will overwrite your changes.</div>
+        <ol><li>Right-click the G HUB icon in the system tray and choose <b>Quit</b>.</li>
+        <li>Wait a few seconds for it to finish closing.</li><li>Click <b>Save to G Hub</b> again.</li></ol>
+        <div class="muted small">Your edits are still here; nothing was written. If G HUB crashed earlier, start it once and quit it from the tray to clean up.</div>
+        <div class="btns"><button class="primary" data-x>OK</button></div>`);
       return;
     }
     if(r.status===409 && r.data.error==="ghub_running"){
@@ -1701,7 +1733,14 @@ async function save(force=false){
   } finally { $("#btnSave").disabled = false; }
 }
 async function launch(){ const r=await api("/api/ghub/launch", {}); toast(r.data.ok ? "Starting G HUB…" : (r.data.message||"Couldn't start G HUB."), !r.data.ok); }
-$("#btnSave").onclick = ()=>save(false);
+let webFileWarned = false;
+$("#btnSave").onclick = async ()=>{
+  if(WEB && WEBAPI.kind()!=="dir" && !webFileWarned){
+    const ok = await confirmBox("Is G HUB fully closed?", `Opened as a single file, this page can't check whether G HUB is running. If it is, it will overwrite your changes.<br><br>Quit G HUB from its tray icon first (right-click → Quit).<br><br><span class="muted small">Tip: open the whole LGHUB folder instead and the editor checks this for you.</span>`, "It's closed, save");
+    if(!ok) return; webFileWarned = true;
+  }
+  save(false);
+};
 $("#btnLaunch").onclick = launch;
 $("#btnUndo").onclick = undo;
 $("#btnRedo").onclick = redo;
@@ -1734,6 +1773,45 @@ window.addEventListener("keydown", e=>{
     }
   }
 });
+
+// ---------------------------------------------------------------- web: open settings.db
+function openScreen(){
+  const fs = WEBAPI.hasFS, fp = WEBAPI.hasFilePicker;
+  const m = modal(`<div class="welcome"><h2>Open your G HUB settings</h2>
+    <div class="muted small">Everything runs in this browser tab. Your settings file is never uploaded anywhere.</div>
+    <ol>
+      <li>Fully close G HUB: right-click its icon in the system tray and choose <b>Quit</b>.</li>
+      <li>${fs ? "Click <b>Open LGHUB folder</b>. In the folder dialog, paste" : "Click <b>Open a copy</b>. In the file dialog, paste"}
+        <code id="lgPath">%LOCALAPPDATA%\\LGHUB</code> <button id="cpPath" style="padding:2px 8px;font-size:12px">Copy</button>
+        into the address bar, press Enter, then ${fs ? "click <b>Select Folder</b>" : "pick <b>settings.db</b>"}.</li>
+    </ol>
+    <div class="bigbtns">
+      ${fs ? '<button class="primary" id="opDir">Open LGHUB folder</button>' : ""}
+      ${fp ? '<button id="opFile">Open settings.db file</button>' : ""}
+      <button id="opCopy" ${fs?"":'class="primary"'}>Open a copy${fs?" (read-only, saving downloads a file)":""}</button>
+      <input type="file" id="opCopyInput" accept=".db" hidden>
+    </div>
+    <div class="muted small">${fs
+      ? "Open LGHUB folder is the safest option: the editor can tell if G HUB is still running and keeps backups in LGHUB\\gh_macro_backups."
+      : "Your browser can't save files in place, so saving downloads a new settings.db to copy over the old one. Chrome or Edge can save directly."}
+      Need recording outside this window or automatic G HUB closing? Use the <a href="https://github.com/Mahkookeh/gh-macro-editor" target="_blank" rel="noopener" style="color:var(--accent)">desktop version</a>.</div>
+  </div>`);
+  const go = async fn=>{
+    try { await fn(); } catch(e){ if(e && e.name==="AbortError") return; toast(e.message || String(e), true); return; }
+    closeModal(); await loadState(false);
+  };
+  m.querySelector("#cpPath").onclick = ()=>{ navigator.clipboard.writeText("%LOCALAPPDATA%\\LGHUB").then(()=>toast("Copied."), ()=>toast("Couldn't copy; select the text instead.", true)); };
+  if(fs) m.querySelector("#opDir").onclick = ()=>go(WEBAPI.pickDir);
+  if(fp) m.querySelector("#opFile").onclick = ()=>go(WEBAPI.pickFile);
+  const inp = m.querySelector("#opCopyInput");
+  m.querySelector("#opCopy").onclick = ()=>inp.click();
+  inp.onchange = ()=>{ const f=inp.files[0]; if(f) go(()=>WEBAPI.useCopy(f)); };
+  WEBAPI.sql().catch(e=>toast("Couldn't load SQLite (sql.js): "+e.message, true));
+}
+if(WEB) $("#btnOpen").onclick = async ()=>{
+  if(isDirty() && !await confirmBox("Open another file", "Discard your unsaved changes?", "Discard")) return;
+  openScreen();
+};
 
 loadState(false);
 </script>
